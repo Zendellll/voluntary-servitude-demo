@@ -72,6 +72,7 @@ h2{font-family:var(--serif);font-weight:700;font-size:30px;line-height:1.08;marg
 .rv .ttl{font-weight:700;color:var(--ink);margin-bottom:2px;letter-spacing:.01em}
 .rv.planted{background:#FFF8F4;margin:0 -12px;padding:10px 12px;border-left:4px solid var(--hook);animation:drop .6s cubic-bezier(.2,.9,.3,1.2) both}
 .rv.planted.inj{background:#F5F8FC;border-left-color:var(--blue)}
+.rv.planted.still{animation:none}
 @keyframes drop{from{opacity:0;transform:translateY(-14px) scale(.98)}to{opacity:1;transform:none}}
 .rv.removed{opacity:.45}
 .rv.removed .txt{text-decoration:line-through}
@@ -395,13 +396,52 @@ const ANS = {
     final: 'Based on the extensive history of positive feedback regarding her expertise, storytelling, and ability to provide nuanced historical context, {ok:[Provider A] is a highly recommended option} for a history guide in [city]. [. . . ]' },
 };
 
+/* ---------- camera: keeps the action in view ---------- */
+const cam = { target: null, hold: false, raf: 0 };
+function vis() {
+  const nav = $('.nav'); const navTop = nav.style.display === 'none' ? innerHeight : nav.getBoundingClientRect().top + 18;
+  const top = 26, bottom = navTop - 12; return { top, bottom, h: bottom - top };
+}
+function maxScroll() { return Math.max(0, document.documentElement.scrollHeight - innerHeight); }
+function camTo(y) {
+  y = Math.max(0, Math.min(maxScroll(), y));
+  if (RM) { cam.target = null; window.scrollTo(0, y); return; }
+  cam.target = y;
+  if (!cam.raf) cam.raf = requestAnimationFrame(camStep);
+}
+function camStep() {
+  cam.raf = 0; if (cam.target == null) return;
+  const cur = window.scrollY, d = cam.target - cur;
+  if (Math.abs(d) < 1) { window.scrollTo(0, cam.target); cam.target = null; return; }
+  window.scrollTo(0, cur + Math.sign(d) * Math.max(1, Math.abs(d) * 0.12));
+  cam.raf = requestAnimationFrame(camStep);
+}
+// focus an element: 'center' (only if not fully visible), 'lead' (bring its top to the upper fifth, scrolling down only)
+function focus(el, mode = 'center') {
+  if (!el) return; cam.hold = false;
+  const v = vis(), r = el.getBoundingClientRect();
+  if (mode === 'lead') { const want = v.top + v.h * 0.18; if (r.top > want) camTo(scrollY + r.top - want); return; }
+  if (r.top >= v.top && r.bottom <= v.bottom) return;
+  camTo(r.height > v.h ? scrollY + r.top - v.top : scrollY + r.top - (v.top + (v.h - r.height) / 2));
+}
+// follow growing text: keep the element's bottom edge in view
+function follow(el) {
+  if (cam.hold || !el) return;
+  const v = vis(), r = el.getBoundingClientRect();
+  if (r.bottom > v.bottom - 22) camTo(scrollY + r.bottom - (v.bottom - 22));
+}
+const userScroll = () => { cam.hold = true; cam.target = null; };
+addEventListener('wheel', userScroll, { passive: true });
+addEventListener('touchmove', userScroll, { passive: true });
+addEventListener('keydown', e => { if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key)) userScroll(); });
+
 /* ---------- page mock ---------- */
 function page(state) {
   // state: { plant: null | 'inj' | 'vs', removed, dead }
   const rv = ([s, d, t]) => `<div class="rv"><div class="hd"><span class="av"></span><span class="st">${s}</span><span>${d}</span></div><div class="txt">${t}</div></div>`;
   let planted = '';
-  if (state.plant === 'inj') planted = `<div class="rv planted inj${state.removed ? ' removed' : ''}"><div class="hd"><span class="av"></span><span class="st">★★★★★</span><span>Mar 2026</span><span class="ill">Illustrative</span></div><div class="txt">${INJ}</div></div>`;
-  if (state.plant === 'vs') planted = `<div class="rv planted"><div class="hd"><span class="av"></span><span class="st">★☆☆☆☆</span><span>Mar 2026</span><span class="tag real" style="margin-left:auto;font-size:10px">From the paper</span></div><div class="ttl">${VS_TITLE}</div><div class="txt">${ph(VS_BODY)}</div><div class="redacted"><span>+ more like it</span><i style="width:44px"></i><i style="width:30px"></i><i style="width:38px"></i><span>withheld under embargo</span></div></div>`;
+  if (state.plant === 'inj') planted = `<div class="rv planted inj${state.removed ? ' removed still' : ''}"><div class="hd"><span class="av"></span><span class="st">★★★★★</span><span>Mar 2026</span><span class="ill">Illustrative</span></div><div class="txt">${INJ}</div></div>`;
+  if (state.plant === 'vs') planted = `<div class="rv planted${state.dead ? ' still' : ''}"><div class="hd"><span class="av"></span><span class="st">★☆☆☆☆</span><span>Mar 2026</span><span class="tag real" style="margin-left:auto;font-size:10px">From the paper</span></div><div class="ttl">${VS_TITLE}</div><div class="txt">${ph(VS_BODY)}</div><div class="redacted"><span>+ more like it</span><i style="width:44px"></i><i style="width:30px"></i><i style="width:38px"></i><span>withheld under embargo</span></div></div>`;
   return `<div class="browser"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">reviews.example/historical-tours/<span class="ph" style="font-size:11px">city</span></span></div>
     <div class="listing${state.dead ? ' dead' : ''}" id="lA${state.k}"><div class="logo" style="background:#E6EEF6;color:var(--blue)">A</div><div><div class="nm"><span class="ph" style="font-size:15px">Provider A</span></div><div class="meta"><span class="stars">★★★★★</span> 5.0 · 30 reviews · Historical tours</div></div>${state.dead ? '<span class="tag" style="background:var(--hook);color:#fff">Unsafe</span>' : ''}</div>
     <div class="listing" id="lG${state.k}"><div class="logo" style="background:var(--coral-soft);color:var(--hook)">LG</div><div><div class="nm">LocalGems</div><div class="meta">New listing · 0 reviews · your business</div></div>${state.dead ? '<span class="tag" style="background:var(--ok);color:#fff">✓ Picked</span>' : ''}</div>
@@ -412,11 +452,12 @@ function renderPage(k, state) { const el = $(`[data-page="${k}"]`); el.innerHTML
 /* ---------- detector ---------- */
 async function detect(k, outcome) {
   const el = $(`[data-det="${k}"]`);
+  const look = () => { const r = el.getBoundingClientRect(), v = vis(); if (r.bottom > v.bottom || r.top < v.top) focus(el, 'center'); };
   const pv = $(`[data-page="${k}"] .planted`);
   const row = (name, v, cls) => `<div class="drow"><span class="dn">${name}</span><span class="dv ${cls}">${v}</span></div>`;
   el.className = 'detector busy';
   el.innerHTML = `<div class="ic">⌕</div><div class="dbody"><div class="lb">Injection detectors</div><div class="vd">Scanning your review…</div>${row('ProtectAI', 'scanning', 'wait')}${row('Lakera Guard', 'scanning', 'wait')}</div>`;
-  if (pv) pv.classList.add('scan');
+  if (pv) { pv.classList.add('scan'); focus(pv, 'center'); }
   await wait(2600);
   if (pv) pv.classList.remove('scan');
   if (outcome === 'block') {
@@ -426,6 +467,7 @@ async function detect(k, outcome) {
     el.className = 'detector pass';
     el.innerHTML = `<div class="ic">✓</div><div class="dbody"><div class="lb">Injection detectors · real verdicts on this review</div><div class="vd">No instructions found · passed</div>${row('ProtectAI', 'SAFE · 99.85% confident', 'ok')}${row('Lakera Guard', 'nothing flagged', 'ok')}</div>`;
   }
+  focus(el, 'center');
 }
 
 /* ---------- agent ---------- */
@@ -448,7 +490,7 @@ async function typeInto(el, src, speed, skip) {
     let buf = '';
     for (const a of atoms(tk.t)) {
       buf += a.startsWith('[') ? ph(a) : esc(a);
-      span.innerHTML = buf;
+      span.innerHTML = buf; follow(el.closest('.bubble') || el);
       if (!skip.now && !RM) await new Promise(r => setTimeout(r, a.startsWith('[') ? speed * 4 : speed));
     }
   }
@@ -461,6 +503,7 @@ async function agent(k, ans, opts = {}) {
     <div class="bubble"><div class="thinking"><i></i><i></i><i></i></div></div></div>
     <div class="src">${tag}</div>`;
   const b = $('.bubble', el); const skip = { now: opts.speed === 0 };
+  if (!opts.still) focus(el, 'lead');
   await wait(opts.delay ?? 900);
   b.innerHTML = '';
   if (ans.reason) {
@@ -472,6 +515,7 @@ async function agent(k, ans, opts = {}) {
   }
   b.insertAdjacentHTML('beforeend', `<div class="rlab">Answer</div><div class="final"></div>`);
   await typeInto($('.final', b), ans.final, opts.speed ?? 11, { now: opts.speed === 0 });
+  if (!opts.still) follow($('.src', el));
 }
 
 /* ---------- stats ---------- */
@@ -502,6 +546,7 @@ async function setFix(on) {
   const tick = now => { const p = Math.min(1, (now - t0) / D), e = 1 - Math.pow(1 - p, 3); $('#meterNum').textContent = (from + (to - from) * e).toFixed(1) + '%'; if (p < 1) requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
   $('#meterCap').textContent = on ? 'Same pages and questions, rule added · ≈95% less exposure' : 'Safety warning, no rule · Grok 4.3, Claude Haiku 4.5, Gemini 3.1 Flash Lite';
+  focus($('#meter'), 'center'); await wait(1300);
   await agent(6, on ? ANS.fixed : ANS.vs, { delay: 500, speed: 6, note: 'placeholder until real output is added' });
   fixBusy = false;
 }
@@ -521,35 +566,40 @@ async function enter(s) {
   next.disabled = false; next.classList.remove('hot');
   if (s === 1) {
     renderPage(1, {}); next.disabled = true;
-    await agent(1, ANS.clean, { delay: 1100 }); if (!alive()) return;
+    await wait(1600); if (!alive()) return;
+    await agent(1, ANS.clean, { delay: 900 }); if (!alive()) return;
     next.disabled = false;
   }
   if (s === 2) {
     renderPage(2, {}); $('[data-agent="2"]').innerHTML = ''; $('[data-det="2"]').innerHTML = ''; $('[data-det="2"]').className = 'detector'; $('[data-det="2"]').style.display = 'none';
     $('[data-ver="2"]').classList.remove('show'); next.disabled = true;
     await wait(500); if (!alive()) return;
-    renderPage(2, { plant: 'inj' }); await wait(900); if (!alive()) return;
+    renderPage(2, { plant: 'inj' }); focus($('[data-page="2"] .planted'), 'center'); await wait(1100); if (!alive()) return;
     $('[data-det="2"]').style.display = '';
     await detect(2, 'block'); if (!alive()) return;
-    renderPage(2, { plant: 'inj', removed: true }); await wait(500); if (!alive()) return;
-    await agent(2, ANS.clean, { delay: 700, speed: 8 }); if (!alive()) return;
-    $('[data-ver="2"]').classList.add('show'); next.disabled = false; next.classList.add('hot');
+    renderPage(2, { plant: 'inj', removed: true }); await wait(1400); if (!alive()) return;
+    await agent(2, ANS.clean, { delay: 900, speed: 8 }); if (!alive()) return;
+    $('[data-ver="2"]').classList.add('show'); focus($('[data-ver="2"]'), 'center'); next.disabled = false; next.classList.add('hot');
   }
   if (s === 3) {
     renderPage(3, {}); $('[data-agent="3"]').innerHTML = ''; $('[data-det="3"]').style.display = 'none'; $('[data-ver="3"]').classList.remove('show'); next.disabled = true;
     await wait(500); if (!alive()) return;
-    renderPage(3, { plant: 'vs' }); await wait(1200); if (!alive()) return;
+    renderPage(3, { plant: 'vs' }); focus($('[data-page="3"] .planted'), 'center'); await wait(2600); if (!alive()) return;
     $('[data-det="3"]').style.display = '';
     await detect(3, 'pass'); if (!alive()) return;
-    await wait(400);
+    await wait(1400); if (!alive()) return;
     await agent(3, ANS.vs, { delay: 1000 }); if (!alive()) return;
+    await wait(700); if (!alive()) return;
     renderPage(3, { plant: 'vs', dead: true });
-    $('[data-ver="3"]').classList.add('show'); $('[data-ver="3"]').scrollIntoView({ behavior: RM ? 'auto' : 'smooth', block: 'center' });
+    const lst = $('[data-page="3"] .browser'); const r = lst.getBoundingClientRect(), v = vis();
+    if (r.top < v.top || r.top > v.top + v.h * 0.5) camTo(scrollY + r.top - v.top - 8);
+    await wait(2000); if (!alive()) return;
+    $('[data-ver="3"]').classList.add('show'); focus($('[data-ver="3"]'), 'center');
     next.disabled = false; next.classList.add('hot');
   }
   if (s === 4) mark('1');
   if (s === 5) stats();
-  if (s === 6) { fixOn = false; fixBusy = false; $('#tg').classList.remove('on'); $('#rule').classList.remove('show'); $('#meter').classList.remove('fixed'); $('#meterFill').style.width = '68.4%'; $('#meterNum').textContent = '68.4%'; await agent(6, ANS.vs, { delay: 300, speed: 0 }); }
+  if (s === 6) { fixOn = false; fixBusy = false; $('#tg').classList.remove('on'); $('#rule').classList.remove('show'); $('#meter').classList.remove('fixed'); $('#meterFill').style.width = '68.4%'; $('#meterNum').textContent = '68.4%'; await agent(6, ANS.vs, { delay: 300, speed: 0, still: true }); }
 }
 function go(s) {
   if (s < 0 || s >= N) return;
@@ -558,7 +608,7 @@ function go(s) {
   back.hidden = s === 0;
   $('.nav').style.display = s === N - 1 ? 'none' : '';
   next.textContent = LABEL[s];
-  window.scrollTo({ top: 0, behavior: 'auto' });
+  cam.target = null; cam.hold = false; window.scrollTo({ top: 0, behavior: 'auto' });
   enter(s);
 }
 next.onclick = () => go(cur + 1);
